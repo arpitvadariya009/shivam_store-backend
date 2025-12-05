@@ -1090,3 +1090,42 @@ exports.deleteProduct = async (req, res) => {
         });
     }
 };
+
+// Get products with unavailable variants
+exports.getUnavailables = async (req, res) => {
+    try {
+        // Find all products that have at least one variant with available: false
+        const products = await Product.find({
+            'variants.available': false
+        }).populate('categoryId', 'name colorCode').populate('subCategoryId', 'name');
+
+        // Map products to include only unavailable variants info
+        const productsWithUnavailable = products.map(product => {
+            const unavailableVariants = product.variants.filter(v => !v.available);
+            return {
+                _id: product._id,
+                code: product.code,
+                media: product.media,
+                mediaType: product.mediaType,
+                type: product.type,
+                categoryId: product.categoryId,
+                subCategoryId: product.subCategoryId,
+                categoryColorCode: product.categoryId?.colorCode || '#1a1a2e',
+                unavailableVariants: unavailableVariants.map(v => ({
+                    name: v.name,
+                    setSize: v.setSize,
+                    _id: v._id
+                }))
+            };
+        });
+
+        res.status(200).json({
+            success: true,
+            message: 'Products with unavailable variants fetched successfully',
+            data: productsWithUnavailable
+        });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+};
