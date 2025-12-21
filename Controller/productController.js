@@ -166,68 +166,26 @@ exports.createProducts = async (req, res) => {
 exports.getProductsBySubCategoryId = async (req, res) => {
     try {
         const { subCategoryId, userId } = req.query;
-
-        if (!subCategoryId) {
-            return res.status(400).json({ success: false, error: 'subCategoryId is required' });
-        }
-
-        // Fetch all products of the subcategory
-        const products = await Product.find({ subCategoryId });
-
+        if (!subCategoryId) { return res.status(400).json({ success: false, error: 'subCategoryId is required' }); }
+        const products = await Product.find({ subCategoryId }).sort({ code: -1 });
         let favoriteProductIds = [];
         let cartItems = [];
-
         if (userId) {
-            // Get favorites
             const favorites = await Favorite.find({ userId }).select('productId');
             favoriteProductIds = favorites.map(fav => fav.productId.toString());
-
-            // User cart
-            const cart = await Cart.findOne({ userId, status: 0 });
-            if (cart && cart.items) {
-                cartItems = cart.items;
-            }
+            const cart = await Cart.findOne({ userId, status: 0 }); if (cart && cart.items) { cartItems = cart.items; }
         }
-
-        // Build final product list
         const updatedProducts = products.map(product => {
-            const productIdStr = product._id.toString();
-            const isFavorite = favoriteProductIds.includes(productIdStr);
-
-            // Clone product
+            const productIdStr = product._id.toString(); const isFavorite = favoriteProductIds.includes(productIdStr);
             const prodObj = product.toObject();
-
-            // Inject quantity in variants
             prodObj.variants = prodObj.variants.map(variant => {
-                const cartItem = cartItems.find(
-                    item =>
-                        item.productId.toString() === productIdStr &&
-                        item.variantName === variant.name
-                );
-
-                return {
-                    ...variant,
-                    quantity: cartItem ? cartItem.quantity : 0
-                };
-            });
-
-            return {
-                ...prodObj,
-                isFavorite
-            };
-        });
-
-        res.status(200).json({
-            success: true,
-            message: 'Products fetched successfully',
-            data: updatedProducts
-        });
-
-    } catch (err) {
-        console.error(err);
-        res.status(500).json({ error: err.message });
-    }
+                const cartItem = cartItems.find(item => item.productId.toString() === productIdStr && item.variantName === variant.name);
+                return { ...variant, quantity: cartItem ? cartItem.quantity : 0 };
+            }); return { ...prodObj, isFavorite };
+        }); res.status(200).json({ success: true, message: 'Products fetched successfully', data: updatedProducts });
+    } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
 };
+
 
 
 exports.updateVariantAvailability = async (req, res) => {
