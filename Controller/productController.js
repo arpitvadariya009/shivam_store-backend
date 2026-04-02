@@ -714,6 +714,8 @@ exports.getOrdersGrouped = async (req, res) => {
 exports.getAllOrdersList = async (req, res) => {
     try {
         const { status, category, date } = req.query;
+        const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+        const limit = Math.max(parseInt(req.query.limit, 10) || 50, 1);
 
         // Build base filter
         const filter = {};
@@ -793,10 +795,18 @@ exports.getAllOrdersList = async (req, res) => {
             });
         }
 
+        const total = formattedOrders.length;
+        const totalPages = Math.max(Math.ceil(total / limit), 1);
+        const startIndex = (page - 1) * limit;
+        const paginatedOrders = formattedOrders.slice(startIndex, startIndex + limit);
+
         res.status(200).json({
             success: true,
-            total: formattedOrders.length,
-            orders: formattedOrders
+            total,
+            page,
+            limit,
+            totalPages,
+            orders: paginatedOrders
         });
 
     } catch (err) {
