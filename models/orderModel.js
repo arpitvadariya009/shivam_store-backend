@@ -17,4 +17,6 @@ const OrderSchema = new mongoose.Schema({
     createdAt: { type: Date, default: Date.now }
 });
 
+OrderSchema.index({ createdAt: -1, _id: -1 });
+
 module.exports = mongoose.model('Order', OrderSchema);
