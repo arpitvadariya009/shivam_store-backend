@@ -4,6 +4,7 @@ const Order = require('../models/orderModel');
 const Favorite = require('../models/favoriteModel');
 const { detectMediaType } = require('../middleware/mediaUpload');
 const Category = require('../models/categoryModel');
+const User = require('../models/userModel');
 
 exports.createProducts = async (req, res) => {
     try {
@@ -815,7 +816,6 @@ exports.getAllOrdersList = async (req, res) => {
         const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
         const limit = Math.max(parseInt(req.query.limit, 10) || 50, 1);
 
-        // Build base filter
         const filter = {};
         if (status !== undefined && status !== '') {
             filter.status = Number(status);
@@ -824,67 +824,57 @@ exports.getAllOrdersList = async (req, res) => {
             filter.date = date;
         }
 
-        // Fetch orders with population
         const orders = await Order.find(filter)
-            .populate('userId', 'firmName city')
-            .populate('items.productId', 'name')
+            .sort({ createdAt: -1, _id: -1 })
+            .populate({ path: 'userId', select: 'city firmName', model: User })
             .populate('items.categoryId', 'name colorCode')
-            .sort({ createdAt: -1 });
+            .populate('items.productId', 'name')
+            .lean();
 
-        if (!orders.length) {
-            return res.status(200).json({
-                success: true,
-                message: "No orders found.",
-                total: 0,
-                orders: []
-            });
-        }
-
-        let formattedOrders = [];
-        let categoryMap = new Map();
-        // key = `${orderId}_${categoryName}`
+        const categoryFilter = category && category.trim() !== ''
+            ? category.trim().toLowerCase()
+            : null;
+        const groupedOrders = [];
 
         for (const order of orders) {
+            const groups = new Map();
 
             for (const item of order.items) {
+                const categoryData = item.categoryId;
+                const categoryName = categoryData?.name;
 
-                // category filter
-                if (category && category.trim() !== '') {
-                    if (!item.categoryId?.name ||
-                        item.categoryId.name.toLowerCase() !== category.toLowerCase()) {
-                        continue;
-                    }
-                }
-
-                const categoryName = item.categoryId?.name || 'Unknown';
-
-                const key = `${order._id}_${categoryName}`;
-
-                // If already added once → skip next occurrences
-                if (categoryMap.has(key)) {
+                if (categoryFilter && (categoryName || '').toLowerCase() !== categoryFilter) {
                     continue;
                 }
 
-                categoryMap.set(key, true);
-
-                formattedOrders.push({
-                    orderId: order._id,
-                    note: order.note,
-                    date: order.date,
-                    city: order.userId?.city || 'Unknown',
-                    firmName: order.userId?.firmName || 'Unknown',
-                    category: categoryName,
-                    colorCode: item.categoryId?.colorCode,
-                    productName: item.productId?.name || 'Unknown',
-                    productCode: item.productCode || 'Unknown',
-                    variantName: item.variantName,
-                    quantity: item.quantity,
-                    status: getStatusText(order.status),
-                });
+                const groupName = categoryName ?? 'Unknown';
+                if (!groups.has(groupName)) {
+                    groups.set(groupName, { order, item, categoryData });
+                }
             }
+
+            groupedOrders.push(...groups.values());
         }
 
-        if (!formattedOrders.length) {
+        const total = groupedOrders.length;
+        const paginatedOrders = groupedOrders
+            .slice((page - 1) * limit, page * limit)
+            .map(({ order, item, categoryData }) => ({
+                orderId: order._id,
+                note: order.note,
+                date: order.date,
+                city: order.userId?.city || 'Unknown',
+                firmName: order.userId?.firmName || 'Unknown',
+                category: categoryData?.name || 'Unknown',
+                colorCode: categoryData?.colorCode,
+                productName: item.productId?.name || 'Unknown',
+                productCode: item.productCode || 'Unknown',
+                variantName: item.variantName,
+                quantity: item.quantity,
+                status: getStatusText(order.status)
+            }));
+
+        if (total === 0) {
             return res.status(200).json({
                 success: true,
                 message: "No matching orders found.",
@@ -893,10 +883,7 @@ exports.getAllOrdersList = async (req, res) => {
             });
         }
 
-        const total = formattedOrders.length;
         const totalPages = Math.max(Math.ceil(total / limit), 1);
-        const startIndex = (page - 1) * limit;
-        const paginatedOrders = formattedOrders.slice(startIndex, startIndex + limit);
 
         res.status(200).json({
             success: true,
