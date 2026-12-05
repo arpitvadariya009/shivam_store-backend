@@ -816,7 +816,6 @@ exports.getAllOrdersList = async (req, res) => {
         const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
         const limit = Math.max(parseInt(req.query.limit, 10) || 50, 1);
 
-        // Build base filter
         const filter = {};
         if (status !== undefined && status !== '') {
             filter.status = Number(status);
@@ -825,105 +824,55 @@ exports.getAllOrdersList = async (req, res) => {
             filter.date = date;
         }
 
-        const pipeline = [
-            { $match: filter },
-            { $sort: { createdAt: -1, _id: -1 } },
-            { $unwind: { path: '$items', includeArrayIndex: 'itemIndex' } },
-            {
-                $lookup: {
-                    from: Category.collection.name,
-                    localField: 'items.categoryId',
-                    foreignField: '_id',
-                    as: 'categoryData'
+        const orders = await Order.find(filter)
+            .sort({ createdAt: -1, _id: -1 })
+            .populate({ path: 'userId', select: 'city firmName', model: User })
+            .populate('items.categoryId', 'name colorCode')
+            .populate('items.productId', 'name')
+            .lean();
+
+        const categoryFilter = category && category.trim() !== ''
+            ? category.trim().toLowerCase()
+            : null;
+        const groupedOrders = [];
+
+        for (const order of orders) {
+            const groups = new Map();
+
+            for (const item of order.items) {
+                const categoryData = item.categoryId;
+                const categoryName = categoryData?.name;
+
+                if (categoryFilter && (categoryName || '').toLowerCase() !== categoryFilter) {
+                    continue;
                 }
-            },
-            {
-                $unwind: {
-                    path: '$categoryData',
-                    preserveNullAndEmptyArrays: true
+
+                const groupName = categoryName ?? 'Unknown';
+                if (!groups.has(groupName)) {
+                    groups.set(groupName, { order, item, categoryData });
                 }
             }
-        ];
 
-        if (category && category.trim() !== '') {
-            pipeline.push({
-                $match: {
-                    $expr: {
-                        $eq: [
-                            { $toLower: { $ifNull: ['$categoryData.name', ''] } },
-                            category.trim().toLowerCase()
-                        ]
-                    }
-                }
-            });
+            groupedOrders.push(...groups.values());
         }
 
-        pipeline.push(
-            { $sort: { createdAt: -1, _id: -1, itemIndex: 1 } },
-            {
-                $group: {
-                    _id: {
-                        orderId: '$_id',
-                        categoryName: { $ifNull: ['$categoryData.name', 'Unknown'] }
-                    },
-                    order: {
-                        $first: {
-                            _id: '$_id',
-                            userId: '$userId',
-                            note: '$note',
-                            date: '$date',
-                            status: '$status',
-                            createdAt: '$createdAt'
-                        }
-                    },
-                    item: { $first: '$items' },
-                    categoryData: { $first: '$categoryData' }
-                }
-            },
-            { $sort: { 'order.createdAt': -1, 'order._id': -1 } },
-            {
-                $facet: {
-                    metadata: [{ $count: 'total' }],
-                    orders: [
-                        { $skip: (page - 1) * limit },
-                        { $limit: limit },
-                        {
-                            $lookup: {
-                                from: User.collection.name,
-                                localField: 'order.userId',
-                                foreignField: '_id',
-                                as: 'userData'
-                            }
-                        },
-                        {
-                            $lookup: {
-                                from: Product.collection.name,
-                                localField: 'item.productId',
-                                foreignField: '_id',
-                                as: 'productData'
-                            }
-                        }
-                    ]
-                }
-            }
-        );
-
-        const [result = { metadata: [], orders: [] }] = await Order.aggregate(pipeline);
-        const total = result.metadata[0]?.total || 0;
-        const paginatedOrders = result.orders.map(({ order, item, categoryData, userData, productData }) => ({
-            orderId: order._id,
-            note: order.note,
-            date: order.date,
-            city: userData[0]?.city || 'Unknown',
-            firmName: userData[0]?.firmName || 'Unknown',
-            category: categoryData?.name || 'Unknown',
-            colorCode: categoryData?.colorCode,
-            productName: productData[0]?.name || 'Unknown',
-            productCode: item.productCode || 'Unknown',
-            variantName: item.variantName,
-            quantity: item.quantity,
-            status: getStatusText(order.status)
-        }));
+        const total = groupedOrders.length;
+        const paginatedOrders = groupedOrders
+            .slice((page - 1) * limit, page * limit)
+            .map(({ order, item, categoryData }) => ({
+                orderId: order._id,
+                note: order.note,
+                date: order.date,
+                city: order.userId?.city || 'Unknown',
+                firmName: order.userId?.firmName || 'Unknown',
+                category: categoryData?.name || 'Unknown',
+                colorCode: categoryData?.colorCode,
+                productName: item.productId?.name || 'Unknown',
+                productCode: item.productCode || 'Unknown',
+                variantName: item.variantName,
+                quantity: item.quantity,
+                status: getStatusText(order.status)
+            }));
 
         if (total === 0) {
             return res.status(200).json({
