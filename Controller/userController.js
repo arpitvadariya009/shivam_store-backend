@@ -1,5 +1,6 @@
 const User = require('../models/userModel');
 const bcrypt = require('bcrypt');
+const { isListedAdmin, signToken } = require('../middleware/orderAdmin');
 
 exports.createUser = async (req, res) => {
     try {
@@ -66,7 +67,10 @@ exports.loginUser = async (req, res) => {
         res.status(200).json({
             success: true,
             message: 'Login successful',
-            data: user
+            data: user,
+            ...(process.env.ORDER_ADMIN_SECRET && user.isverified && isListedAdmin(user.id)
+                ? { adminToken: signToken(user.id, 'order-admin', {}, '1h') }
+                : {})
         });
     } catch (error) {
         res.status(500).json({ success: false, message: 'Login failed', error: error.message });

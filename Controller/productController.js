@@ -5,6 +5,7 @@ const Favorite = require('../models/favoriteModel');
 const { detectMediaType } = require('../middleware/mediaUpload');
 const Category = require('../models/categoryModel');
 const User = require('../models/userModel');
+const { orderRangeFilter } = require('./orderRangeController');
 
 exports.createProducts = async (req, res) => {
     try {
@@ -812,12 +813,16 @@ exports.getOrdersGrouped = async (req, res) => {
 };
 exports.getAllOrdersList = async (req, res) => {
     try {
-        const { status, category, date } = req.query;
+        const { status, category, date, from, to } = req.query;
+        const hasRange = from !== undefined || to !== undefined;
+        const range = hasRange ? orderRangeFilter(from, to) : {};
+        if (!range || (hasRange && date !== undefined)) {
+            return res.status(400).json({ success: false, message: 'Supply a valid date range or a single date' });
+        }
         const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
         const limit = Math.max(parseInt(req.query.limit, 10) || 50, 1);
 
-        // Build base filter
-        const filter = {};
+        const filter = range;
         if (status !== undefined && status !== '') {
             filter.status = Number(status);
         }

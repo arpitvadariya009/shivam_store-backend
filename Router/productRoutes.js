@@ -3,6 +3,8 @@ const express = require('express');
 const router = express.Router();
 const { upload, validateFileSize } = require('../middleware/mediaUpload');
 const checkUserVerified = require("../middleware/checkUserVerified");
+const { requireOrderAdmin } = require('../middleware/orderAdmin');
+const { previewBulkDelete, bulkDelete } = require('../Controller/orderRangeController');
 
 // ✅ Controller imports
 const {
@@ -50,5 +52,7 @@ router.delete('/deleteOrdersByCtgr', checkUserVerified, deleteOrdersByCategory);
 router.get('/get-to-order', checkUserVerified, getOrder);
 router.get('/get-to-available', checkUserVerified, updateVariantAvailability);
 router.delete('/delete/order', checkUserVerified, deleteOrder);
+router.post('/orders/bulk-delete/preview', requireOrderAdmin, previewBulkDelete);
+router.delete('/orders/bulk-delete', requireOrderAdmin, bulkDelete);
 
 module.exports = router;

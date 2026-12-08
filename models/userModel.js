@@ -25,7 +25,13 @@ const userSchema = new mongoose.Schema({
     latitude: Number,
     longitude: Number,
 }, {
-    timestamps: true
+    timestamps: true,
+    toJSON: {
+        transform(_document, result) {
+            delete result.pin;
+            return result;
+        }
+    }
 });
 
 // Hash the pin before saving
